@@ -23,6 +23,8 @@ You answer a question out loud. The coach names **one** strength and **one** thi
 | Progress: streak, daily minutes, score trend, skill deltas, personal best, history with transcripts and recordings | ✅ |
 | Coach screen: weekly recommendation, tracked patterns, review schedule | ✅ |
 | Hands-free mode (reads prompts and feedback aloud, records automatically, stops on silence) | ✅ |
+| **Silent mode** for trains: type instead of speak, retry against a word budget, no microphone and no audio played; delivery is left out of the score | ✅ |
+| **Learn tab**: 41 tip cards (frameworks, concise phrasing, executive phrases, Japanese-English pitfalls, delivery) reviewed as spaced-repetition flashcards, plus a browsable library; tips matching your weaknesses come first | ✅ |
 | Coaching notes in English or Japanese (rewrites always in English) | ✅ |
 | Installable PWA, works offline (feedback falls back to an on-device estimate) | ✅ |
 | Privacy: local-first; audio saved only with consent; export, import, per-session delete, delete everything | ✅ |
@@ -100,6 +102,7 @@ lib/
   recorder.ts         MediaRecorder + energy-based pause detection + live recognition
   srs.ts              Spaced repetition for weaknesses
   questions.ts        Modules, question bank, warm-ups, adaptive picker
+  tips.ts / tipSrs.ts Learn deck and its flashcard scheduling
   prompts.ts          Coach system prompt and JSON contract
   merge.ts / json.ts  Validate and clamp model output
   demo.ts             Rule-based simulated coach (demo / offline)

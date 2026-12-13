@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   flame: "M12 2s5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 1-3.5S9 11 11 11c0-4 1-9 1-9z",
   refresh: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  book: "M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5zM4 19.5A1.5 1.5 0 0 0 5.5 21H20M8 7h8M8 11h6",
 };
 
 export function Icon({ name, size = 22, className = "", fill = false }: { name: keyof typeof P | string; size?: number; className?: string; fill?: boolean }) {

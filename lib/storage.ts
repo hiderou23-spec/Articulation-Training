@@ -1,10 +1,11 @@
 "use client";
 import type { Session, Settings, WeaknessCard } from "./types";
+import type { TipState } from "./tipSrs";
 
 // Local-first storage. Sessions/settings/weaknesses → localStorage; audio blobs → IndexedDB.
 // Everything stays on this device unless the user exports it.
 
-const K = { sessions: "aai.sessions.v1", settings: "aai.settings.v1", weak: "aai.weaknesses.v1" };
+const K = { sessions: "aai.sessions.v1", settings: "aai.settings.v1", weak: "aai.weaknesses.v1", tips: "aai.tips.v1" };
 
 export const DEFAULT_SETTINGS: Settings = {
   focus: "business",
@@ -52,6 +53,9 @@ export function deleteSession(id: string) {
 export const getWeaknesses = (): WeaknessCard[] => read<WeaknessCard[]>(K.weak, []);
 export const saveWeaknesses = (w: WeaknessCard[]) => write(K.weak, w);
 
+export const getTipStates = (): Record<string, TipState> => read<Record<string, TipState>>(K.tips, {});
+export const saveTipStates = (t: Record<string, TipState>) => write(K.tips, t);
+
 // ---------- IndexedDB audio ----------
 const DB = "aai-audio";
 function db(): Promise<IDBDatabase> {
@@ -83,7 +87,7 @@ export async function deleteAllData() {
 
 export function exportData(): string {
   return JSON.stringify(
-    { app: "Articulate AI", exportedAt: new Date().toISOString(), settings: getSettings(), weaknesses: getWeaknesses(), sessions: getSessions() },
+    { app: "Articulate AI", exportedAt: new Date().toISOString(), settings: getSettings(), weaknesses: getWeaknesses(), tips: getTipStates(), sessions: getSessions() },
     null,
     2,
   );
@@ -94,5 +98,6 @@ export function importData(json: string) {
   if (!Array.isArray(d.sessions)) throw new Error("Not an Articulate AI export");
   write(K.sessions, d.sessions);
   if (Array.isArray(d.weaknesses)) write(K.weak, d.weaknesses);
+  if (d.tips && typeof d.tips === "object") write(K.tips, d.tips);
   if (d.settings) write(K.settings, d.settings);
 }

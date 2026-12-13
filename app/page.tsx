@@ -8,7 +8,8 @@ import { WEAKNESS_INFO } from "@/lib/rubric";
 import { FOCUS_LABEL, MODULE_INFO } from "@/lib/questions";
 import { totalTargetSec } from "@/lib/plan";
 import type { Duration, InputMode, ModuleId } from "@/lib/types";
-import { saveSettings } from "@/lib/storage";
+import { getTipStates, saveSettings } from "@/lib/storage";
+import { buildQueue } from "@/lib/tipSrs";
 import { Icon } from "@/components/Icon";
 import { DemoBanner } from "@/components/DemoBanner";
 
@@ -27,6 +28,7 @@ export default function Home() {
   useEffect(() => { if (ready) setDur(settings.defaultDuration); }, [ready, settings.defaultDuration]);
 
   const due = dueWeaknesses(weaknesses)[0];
+  const tipsReady = ready ? buildQueue({ states: getTipStates(), weaknesses }).length : 0;
   const mins = todayMinutes(sessions);
   const goal = settings.dailyGoalMin;
   const pct = Math.min(1, mins / goal);
@@ -80,6 +82,15 @@ export default function Home() {
         <Icon name={mode === "text" ? "edit" : "mic"} size={24} /> Start {dur}-minute {mode === "text" ? "silent " : ""}session
       </Link>
       <p className="-mt-2 text-center text-xs text-ink-3">{mode === "text" ? "Write → Feedback → Write it shorter → Reflect" : "Speak → Feedback → Speak again → Reflect"} · ~{Math.round(totalTargetSec(dur) / 60)} min</p>
+
+      <Link href="/learn" className="card flex items-center gap-3 p-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"><Icon name="book" size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{tipsReady > 0 ? `${tipsReady} tip${tipsReady === 1 ? "" : "s"} ready` : "Tips library"}</span>
+          <span className="block text-xs text-ink-3">{tipsReady > 0 ? "Read in 2 minutes — no speaking" : "All caught up — browse anytime"}</span>
+        </span>
+        <Icon name="arrow" size={18} className="text-ink-3" />
+      </Link>
 
       <details className="group">
         <summary className="cursor-pointer list-none text-center text-sm font-medium text-ink-2">Choose a training module <span className="text-ink-3 group-open:hidden">▾</span></summary>

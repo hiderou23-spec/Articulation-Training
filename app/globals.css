@@ -74,3 +74,6 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visi
 @keyframes pulse-ring { 0% { transform: scale(1); opacity: .45 } 100% { transform: scale(1.6); opacity: 0 } }
 .pulse-ring { animation: pulse-ring 1.6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .pulse-ring { animation: none; } }
+
+/* Keeps primary actions visible just above the bottom tab bar (incl. iPhone home indicator). */
+.above-tabbar { position: sticky; bottom: calc(max(env(safe-area-inset-bottom), 12px) + 66px); z-index: 10; }
