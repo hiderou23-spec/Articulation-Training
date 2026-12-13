@@ -4,7 +4,7 @@ import { useAppData } from "@/lib/useApp";
 import { deleteAllData, exportData, importData, saveSettings } from "@/lib/storage";
 import { FOCUS_LABEL } from "@/lib/questions";
 import { englishVoices, say } from "@/lib/voice";
-import type { Duration, FocusArea, Settings } from "@/lib/types";
+import type { Duration, FocusArea, InputMode, Settings } from "@/lib/types";
 
 export default function SettingsPage() {
   const { ready, settings, setSettings, status, reload } = useAppData();
@@ -44,6 +44,9 @@ export default function SettingsPage() {
         </Row>
         <Row label="Difficulty">
           <Segment value={settings.difficulty} options={[[1, "Easy"], [2, "Medium"], [3, "Hard"]]} onChange={(v) => set("difficulty", v as 1 | 2 | 3)} />
+        </Row>
+        <Row label="Practice mode">
+          <Segment value={settings.inputMode} options={[["voice", "Speak"], ["text", "Silent"]]} onChange={(v) => set("inputMode", v as InputMode)} />
         </Row>
         <Row label="Default session">
           <Segment value={settings.defaultDuration} options={[[5, "5"], [10, "10"], [15, "15"]]} onChange={(v) => set("defaultDuration", v as Duration)} />

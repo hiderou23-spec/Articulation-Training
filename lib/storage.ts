@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   difficulty: 2,
   defaultDuration: 5,
   storeAudio: false,
+  inputMode: "voice",
   speakQuestions: true,
   handsFree: false,
   notesLanguage: "en",

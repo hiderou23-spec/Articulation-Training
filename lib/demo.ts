@@ -30,7 +30,8 @@ function tidy(s: string) {
 export function demoAnalysis(q: Question, a: Attempt, targetSec: number, previous?: Attempt): Analysis {
   const cues = detectCues(a.transcript);
   const base = heuristicScores(a.transcript, a.text, targetSec, a.audio, cues);
-  const del = deliveryScore(a.audio, a.text);
+  const typed = a.mode === "text";
+  const del = deliveryScore(a.audio, a.text, typed);
   const scores = { ...base, delivery: del.score };
   const structure: StructureCheck = { mainPoint: cues.pointFirst, reasons: cues.reasons, example: cues.example, conclusion: cues.conclusion };
 
@@ -38,13 +39,13 @@ export function demoAnalysis(q: Question, a: Attempt, targetSec: number, previou
   let tag: WeaknessTag;
   if (a.text.wordCount < 25) tag = "no_clear_point";
   else if (!cues.pointFirst) tag = "buried_lead";
-  else if (a.text.fillerCount >= 5) tag = "filler_words";
+  else if (!typed && a.text.fillerCount >= 5) tag = "filler_words";
   else if (a.text.hedgeCount >= 4) tag = "hedging";
   else if (!cues.example) tag = "missing_example";
   else if (!cues.reasons) tag = "missing_reasons";
   else if (a.text.avgSentenceWords > 24) tag = "verbose";
-  else if (a.audio.available && a.audio.longestPauseSec > 3.5) tag = "long_pauses";
-  else if (a.text.wpm && a.text.wpm > 175) tag = "pace_too_fast";
+  else if (!typed && a.audio.available && a.audio.longestPauseSec > 3.5) tag = "long_pauses";
+  else if (!typed && a.text.wpm && a.text.wpm > 175) tag = "pace_too_fast";
   else if (!cues.conclusion) tag = "weak_conclusion";
   else tag = "verbose";
 
@@ -62,13 +63,13 @@ export function demoAnalysis(q: Question, a: Attempt, targetSec: number, previou
   const improvedVersion =
     a.text.wordCount < 8
       ? "(Demo mode needs a longer answer to rewrite. Connect an AI provider for full rewrites.)"
-      : [lead, ...rest, lead && rest.length && !cues.conclusion ? "That's why this matters." : ""].filter(Boolean).join(" ");
+      : [lead, ...rest, lead && rest.length && !cues.conclusion && !CONCL_RE.test([lead, ...rest].join(" ")) ? "That's why this matters." : ""].filter(Boolean).join(" ");
 
   const fix = WEAKNESS_INFO[tag];
   const half = Math.max(15, Math.round(targetSec / 2));
   let progressNote: string | undefined;
   if (previous?.analysis) {
-    const delta = overallScore(scores) - previous.analysis.overall;
+    const delta = overallScore(scores, { includeDelivery: !typed }) - previous.analysis.overall;
     const wordsDelta = a.text.wordCount - previous.text.wordCount;
     progressNote = `${delta >= 0 ? "+" : ""}${delta} points vs your first attempt; ${Math.abs(wordsDelta)} ${wordsDelta <= 0 ? "fewer" : "more"} words. ${
       previous.analysis.improvement.tag === tag ? `“${fix.label}” is still the main thing to fix.` : `You addressed “${WEAKNESS_INFO[previous.analysis.improvement.tag].label}”.`
@@ -77,12 +78,15 @@ export function demoAnalysis(q: Question, a: Attempt, targetSec: number, previou
 
   return {
     scores,
-    overall: overallScore(scores),
+    overall: overallScore(scores, { includeDelivery: !typed }),
+    deliveryAssessed: !typed,
     strength,
     improvement: { tag, text: `${fix.label}. ${fix.drill}` },
     improvedVersion,
     whyBetter: "Simulated rewrite: fillers and hedges removed, main point moved to the front. A real AI coach will rewrite in polished English while keeping your meaning.",
-    retryChallenge: `Say it again in ${half} seconds. ${fix.drill} Don't read the rewrite — use your own words.`,
+    retryChallenge: typed
+      ? `Write it again in about half the words (${Math.max(10, Math.round(a.text.wordCount / 2))}). ${fix.drill} Don't copy the rewrite — use your own words.`
+      : `Say it again in ${half} seconds. ${fix.drill} Don't read the rewrite — use your own words.`,
     structure,
     deliveryNote: del.note,
     progressNote,

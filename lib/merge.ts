@@ -13,7 +13,8 @@ export function mergeAiAnalysis(raw: Record<string, unknown> | null, q: Question
   const fallback = demoAnalysis(q, a, targetSec, previous);
   if (!raw) return fallback;
   const s = (raw.scores ?? {}) as Record<string, unknown>;
-  const del = deliveryScore(a.audio, a.text);
+  const typed = a.mode === "text";
+  const del = deliveryScore(a.audio, a.text, typed);
   const scores = {
     clarity: s.clarity !== undefined ? clampScore(s.clarity) : fallback.scores.clarity,
     structure: s.structure !== undefined ? clampScore(s.structure) : fallback.scores.structure,
@@ -25,7 +26,8 @@ export function mergeAiAnalysis(raw: Record<string, unknown> | null, q: Question
   const imp = (raw.improvement ?? {}) as Record<string, unknown>;
   return {
     scores,
-    overall: overallScore(scores),
+    overall: overallScore(scores, { includeDelivery: !typed }),
+    deliveryAssessed: !typed,
     strength: str(raw.strength, fallback.strength),
     improvement: {
       tag: isWeaknessTag(imp.tag) ? imp.tag : fallback.improvement.tag,

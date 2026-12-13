@@ -21,11 +21,20 @@ export function clampScore(n: unknown): number {
   return Math.max(0, Math.min(10, Math.round(v * 10) / 10));
 }
 
-/** Weighted overall on a 0–100 scale. */
-export function overallScore(s: Scores): number {
+/**
+ * Weighted overall on a 0–100 scale. When delivery wasn't assessed (silent/typed practice),
+ * it is left out and the other weights are rescaled so scores stay comparable.
+ */
+export function overallScore(s: Scores, opts: { includeDelivery?: boolean } = {}): number {
+  const include = opts.includeDelivery ?? true;
   let total = 0;
-  for (const k of Object.keys(WEIGHTS) as DimensionKey[]) total += clampScore(s[k]) * WEIGHTS[k];
-  return Math.round(total * 10);
+  let weight = 0;
+  for (const k of Object.keys(WEIGHTS) as DimensionKey[]) {
+    if (k === "delivery" && !include) continue;
+    total += clampScore(s[k]) * WEIGHTS[k];
+    weight += WEIGHTS[k];
+  }
+  return Math.round((total / weight) * 10);
 }
 
 export const WEAKNESS_INFO: Record<WeaknessTag, { label: string; drill: string; module: ModuleId }> = {

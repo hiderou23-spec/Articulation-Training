@@ -10,9 +10,11 @@ export function EstimateLabel({ source }: { source: Analysis["source"] }) {
 }
 
 export function ScoreBars({ a, before }: { a: Analysis; before?: Analysis }) {
+  // Silent (typed) practice: delivery isn't measured, so don't show a made-up bar for it.
+  const dims = a.deliveryAssessed === false ? DIMS.filter((k) => k !== "delivery") : DIMS;
   return (
     <ul className="space-y-2.5">
-      {DIMS.map((k) => {
+      {dims.map((k) => {
         const v = a.scores[k];
         const b = before?.scores[k];
         const d = b !== undefined ? Math.round((v - b) * 10) / 10 : null;
@@ -81,6 +83,15 @@ export function FeedbackCards({ a, onListen }: { a: Analysis; onListen?: (t: str
 }
 
 export function AttemptStats({ at }: { at: Attempt }) {
+  if (at.mode === "text") {
+    return (
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <Stat label="Seconds" v={Math.round(at.durationSec)} />
+        <Stat label="Words" v={at.text.wordCount} />
+        <Stat label="Avg sentence" v={at.text.avgSentenceWords} />
+      </div>
+    );
+  }
   return (
     <div className="grid grid-cols-4 gap-2 text-center">
       <Stat label="Seconds" v={Math.round(at.durationSec)} />

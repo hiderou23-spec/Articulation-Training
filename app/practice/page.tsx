@@ -2,10 +2,10 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { Analysis, Attempt, Duration, ModuleId, Question, Session, Settings, WeaknessTag } from "@/lib/types";
-import { PLANS, Stopwatch, type PhaseId } from "@/lib/plan";
+import type { Analysis, Attempt, Duration, InputMode, ModuleId, Question, Session, Settings, WeaknessTag } from "@/lib/types";
+import { PLANS, Stopwatch, retryWordBudget, typingLimitSec, type PhaseId } from "@/lib/plan";
 import { MODULE_INFO, pickQuestion, pickWarmup } from "@/lib/questions";
-import { transcriptMetrics } from "@/lib/metrics";
+import { transcriptMetrics, wordCount } from "@/lib/metrics";
 import { demoAnalysis } from "@/lib/demo";
 import { WEAKNESS_INFO } from "@/lib/rubric";
 import { applySessionOutcome, dueWeaknesses } from "@/lib/srs";
@@ -34,10 +34,12 @@ function Practice() {
   const params = useSearchParams();
   const duration = ([5, 10, 15].includes(Number(params.get("d"))) ? Number(params.get("d")) : 5) as Duration;
   const forcedModule = (params.get("m") as ModuleId | null) ?? undefined;
+  const modeParam = params.get("mode") as InputMode | null;
   const plan = PLANS[duration];
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [silent, setSilent] = useState(false); // silent practice: typed answers, no audio
   const [question, setQuestion] = useState<Question | null>(null);
   const [targetedTag, setTargetedTag] = useState<WeaknessTag | undefined>();
   const [stage, setStage] = useState<Stage>("warmup");
@@ -61,15 +63,18 @@ function Practice() {
   const watch = useRef(new Stopwatch());
   const recorder = useRef<Recorder | null>(null);
   const silenceRef = useRef({ sec: 0, spoken: false });
+  const promptStartMs = useRef(0); // stopwatch time when the current prompt appeared (typing timer)
   const warm = useMemo(() => pickWarmup(Date.now() / 86_400_000), []);
 
   // ---- setup ----
   useEffect(() => {
     const s = getSettings();
     setSettings(s);
+    const sil = modeParam ? modeParam === "text" : s.inputMode === "text";
+    setSilent(sil);
     const due = dueWeaknesses(getWeaknesses())[0]?.tag;
     const recentIds = getSessions().map((x) => x.question.id);
-    const q = pickQuestion({ focus: s.focus, difficulty: s.difficulty, dueTag: forcedModule ? undefined : due, recentIds, module: forcedModule });
+    const q = pickQuestion({ focus: s.focus, difficulty: s.difficulty, dueTag: forcedModule ? undefined : due, recentIds, module: forcedModule, exclude: sil ? ["delivery"] : undefined });
     setQuestion(q);
     setTargetedTag(forcedModule ? undefined : due);
     watch.current.start();
@@ -98,13 +103,16 @@ function Practice() {
   const stageRef = useRef(stage);
   stageRef.current = stage;
 
-  const limitSec = k === 0 ? plan.speakSec : k === 1 ? plan.retrySec : plan.followUpSec;
+  const baseSec = k === 0 ? plan.speakSec : k === 1 ? plan.retrySec : plan.followUpSec;
+  const limitSec = silent ? typingLimitSec(baseSec) : baseSec;
   const hardLimit = Math.round(limitSec * 1.5);
   const current = attempts[k];
   const first = attempts[0];
   const hasFollowUp = plan.followUpSec > 0;
+  const wordBudget = silent && k === 1 && first ? retryWordBudget(first.text.wordCount) : null;
+  const typedWords = typed ? wordCount(typed) : 0;
 
-  const promptText = !question ? "" : k === 0 ? question.text : k === 1 ? first?.analysis?.retryChallenge ?? "Say it again, more concisely." : first?.analysis?.followUp ?? "What would you do first?";
+  const promptText = !question ? "" : k === 0 ? question.text : k === 1 ? first?.analysis?.retryChallenge ?? (silent ? "Write it again, more concisely." : "Say it again, more concisely.") : first?.analysis?.followUp ?? "What would you do first?";
 
   const phase: PhaseId = stage === "warmup" ? "warmup" : stage === "reflect" || stage === "done" ? "summary" : stage === "feedback" ? "feedback" : k === 0 ? "speak" : k === 1 ? "retry" : "followup";
 
@@ -136,14 +144,15 @@ function Practice() {
     }
   }, []);
 
-  const finishAttempt = useCallback(async (transcript: string, metrics: Attempt["audio"], blob: Blob | null, url?: string, existingKey?: string) => {
+  const finishAttempt = useCallback(async (transcript: string, metrics: Attempt["audio"], blob: Blob | null, url?: string, existingKey?: string, mode: InputMode = "voice") => {
     if (!question || !settings) return;
     const text = transcriptMetrics(transcript, metrics.available ? metrics.speakingSec : metrics.durationSec);
     let audioKey: string | undefined = existingKey;
     if (blob && settings.storeAudio) audioKey = await putAudio(`${sessionId.current}-${k}`, blob).catch(() => undefined);
-    const attempt: Attempt = { transcript, durationSec: metrics.durationSec, audio: metrics, text, audioKey };
+    const attempt: Attempt = { transcript, durationSec: metrics.durationSec, audio: metrics, text, audioKey, mode };
     const previous = k === 1 ? attempts[0] : undefined;
-    const target = k === 0 ? plan.speakSec : k === 1 ? plan.retrySec : plan.followUpSec;
+    const base = k === 0 ? plan.speakSec : k === 1 ? plan.retrySec : plan.followUpSec;
+    const target = mode === "text" ? typingLimitSec(base) : base;
     let analysis: Analysis;
     setWarning(null);
     try {
@@ -166,7 +175,7 @@ function Practice() {
     if (url) setUrls((u) => { const n = [...u]; n[k] = url; return n; });
     setShowRewrite(false);
     setStage("feedback");
-    if (settings.handsFree) {
+    if (settings.handsFree && mode === "voice") {
       const brief = `${analysis.strength} ${analysis.improvement.text} ${k === 0 ? analysis.retryChallenge : ""}`;
       speakText(brief.replace(/[“”]/g, ""));
     }
@@ -216,6 +225,12 @@ function Practice() {
   // hands-free: read the prompt aloud, then start recording automatically
   useEffect(() => {
     if (stage !== "prompt" || !settings || !question) return;
+    if (silent) {
+      // Silent practice: never play audio out loud on a train; go straight to typing.
+      setTyped("");
+      promptStartMs.current = watch.current.elapsedMs();
+      return;
+    }
     let cancelled = false;
     (async () => {
       if (settings.speakQuestions || settings.handsFree) await speakText(promptText);
@@ -264,6 +279,7 @@ function Practice() {
       attempts: attempts.filter(Boolean),
       reflection,
       demo: status?.coach === "demo",
+      mode: silent ? "text" : "voice",
     };
     saveSession(session);
     saveWeaknesses(applySessionOutcome(getWeaknesses(), { targetedTag, firstTag: attempts[0]?.analysis?.improvement.tag, retryTag: attempts[1]?.analysis?.improvement.tag }));
@@ -278,6 +294,11 @@ function Practice() {
     setError(null);
     setStage("processing");
     const words = typed.trim().split(/\s+/).length;
+    if (silent) {
+      const sec = Math.max(1, Math.round((watch.current.elapsedMs() - promptStartMs.current) / 1000));
+      await finishAttempt(typed.trim(), { durationSec: sec, speakingSec: 0, longestPauseSec: 0, pauseCount: 0, available: false }, null, undefined, undefined, "text");
+      return;
+    }
     await finishAttempt(typed.trim(), p?.metrics ?? { durationSec: Math.round(words / 2.3), speakingSec: 0, longestPauseSec: 0, pauseCount: 0, available: false }, p?.blob ?? null, p?.url);
   };
 
@@ -286,13 +307,16 @@ function Practice() {
     if (!cur) return;
     setEditing(false);
     setStage("processing");
-    await finishAttempt(newText, cur.audio, null, urls[k], cur.audioKey);
+    await finishAttempt(newText, cur.audio, null, urls[k], cur.audioKey, cur.mode ?? "voice");
   };
 
   if (!question || !settings) return <div className="pt-20 text-center text-ink-3">Preparing your session…</div>;
 
   const elapsed = watch.current.elapsedMs() / 1000;
-  const phases = plan.phases.filter((p) => p.id !== "followup" || hasFollowUp);
+  const SILENT_LABEL: Partial<Record<PhaseId, string>> = { speak: "Write", retry: "Write again" };
+  const phases = plan.phases
+    .filter((p) => p.id !== "followup" || hasFollowUp)
+    .map((p) => (silent && SILENT_LABEL[p.id] ? { ...p, label: SILENT_LABEL[p.id]! } : p));
 
   return (
     <div className="flex min-h-[calc(100dvh-24px)] flex-col pt-2">
@@ -300,7 +324,10 @@ function Practice() {
       <header className="sticky top-0 z-10 -mx-4 bg-bg/95 px-4 pb-3 pt-1 backdrop-blur">
         <div className="flex items-center justify-between">
           <Link href="/" onClick={() => { recorder.current?.cancel(); stopSpeaking(); }} className="-ml-2 p-2 text-ink-3" aria-label="End session"><Icon name="x" /></Link>
-          <span className="text-sm tabular text-ink-2" aria-label="Elapsed time">{fmt(elapsed)} <span className="text-ink-3">/ {duration}:00</span></span>
+          <span className="flex items-center gap-2 text-sm tabular text-ink-2">
+            {silent && <span className="pill bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-ink-2">Silent</span>}
+            <span aria-label="Elapsed time">{fmt(elapsed)} <span className="text-ink-3">/ {duration}:00</span></span>
+          </span>
           {stage !== "done" ? (
             <button onClick={togglePause} className="-mr-2 p-2 text-ink-2" aria-label={paused ? "Resume" : "Pause"}><Icon name={paused ? "play" : "pause"} /></button>
           ) : <span className="w-10" />}
@@ -322,7 +349,7 @@ function Practice() {
       {paused && (
         <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-bg/95 px-8 text-center">
           <p className="text-xl font-semibold">Paused</p>
-          <p className="text-sm text-ink-2">Timer and recording are stopped. Pick up where you left off.</p>
+          <p className="text-sm text-ink-2">{silent ? "The timer is stopped." : "Timer and recording are stopped."} Pick up where you left off.</p>
           <button onClick={togglePause} className="rounded-2xl bg-accent px-8 py-4 font-semibold text-accent-ink">Resume</button>
         </div>
       )}
@@ -330,14 +357,14 @@ function Practice() {
       <div className="flex-1 space-y-4 pt-2">
         {stage === "warmup" && (
           <section className="space-y-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent">Warm-up · say it aloud twice</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-accent">{silent ? "Warm-up · read it in your head, hearing the stress" : "Warm-up · say it aloud twice"}</p>
             <div className="card p-5">
               <p className="text-xl leading-relaxed">
                 {warm.phrase.split(/(\s+)/).map((w, i) => /[A-Z]{2,}/.test(w) ? <strong key={i} className="text-accent">{w.toLowerCase()}</strong> : <span key={i} className={w.trim() === "|" ? "text-ink-3" : ""}>{w}</span>)}
               </p>
               {warm.reduced && <p className="mt-2 text-sm text-ink-3">Casual: “{warm.reduced}”</p>}
               <p className="mt-3 text-sm text-ink-2">{warm.focus}</p>
-              <button onClick={() => speakText(warm.phrase.replace(/\|/g, ",").toLowerCase())} className="mt-3 flex items-center gap-1.5 text-sm font-medium text-accent"><Icon name="speaker" size={18} /> Listen</button>
+              <button onClick={() => speakText(warm.phrase.replace(/\|/g, ",").toLowerCase())} className="mt-3 flex items-center gap-1.5 text-sm font-medium text-accent"><Icon name="speaker" size={18} /> {silent ? "Listen (earphones)" : "Listen"}</button>
             </div>
             <div className="card p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">{MODULE_INFO[question.module].name}</p>
@@ -349,7 +376,9 @@ function Practice() {
         {(stage === "prompt" || stage === "recording" || stage === "processing" || stage === "noinput") && (
           <section className="space-y-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-accent">
-              {k === 0 ? `${MODULE_INFO[question.module].short} · ${plan.speakSec}s` : k === 1 ? `Speak again · ${plan.retrySec}s` : `Follow-up question · ${plan.followUpSec}s`}
+              {silent
+                ? k === 0 ? `${MODULE_INFO[question.module].short} · type · ${fmt(limitSec)}` : k === 1 ? `Write again · ≤ ${wordBudget} words` : `Follow-up question · type · ${fmt(limitSec)}`
+                : k === 0 ? `${MODULE_INFO[question.module].short} · ${plan.speakSec}s` : k === 1 ? `Speak again · ${plan.retrySec}s` : `Follow-up question · ${plan.followUpSec}s`}
             </p>
             {question.context && k !== 1 && <p className="text-sm text-ink-3">{question.context}</p>}
             <h2 className="text-2xl font-semibold leading-snug tracking-tight">{promptText}</h2>
@@ -359,7 +388,7 @@ function Practice() {
                 <p className="text-ink-2"><span className="font-medium text-ink">Focus: </span>{WEAKNESS_INFO[first.analysis.improvement.tag].drill}</p>
                 <button onClick={() => setShowRewrite((v) => !v)} className="mt-2 text-xs font-medium text-accent">{showRewrite ? "Hide" : "Peek at"} the improved version</button>
                 {showRewrite && <p className="mt-2 text-ink-2">{first.analysis.improvedVersion}</p>}
-                <p className="mt-2 text-xs text-ink-3">Use your own words — don&apos;t read it.</p>
+                <p className="mt-2 text-xs text-ink-3">Use your own words — don&apos;t {silent ? "copy" : "read"} it.</p>
               </div>
             )}
             {stage === "recording" && (
@@ -372,8 +401,8 @@ function Practice() {
             {error && <p className="text-sm text-warn" role="alert">{error}</p>}
             {typed !== null && (
               <div className="space-y-2">
-                <textarea value={typed} onChange={(e) => setTyped(e.target.value)} rows={5} placeholder="Type your answer as you would say it…" className="w-full rounded-2xl border border-line bg-surface p-3 text-[15px]" />
-                <button onClick={submitTyped} disabled={!typed.trim()} className="w-full rounded-2xl bg-accent py-3 font-semibold text-accent-ink disabled:opacity-40">Get feedback</button>
+                <textarea value={typed} onChange={(e) => setTyped(e.target.value)} rows={silent ? 7 : 5} autoFocus={silent} autoCapitalize="sentences" placeholder={silent ? "Write it the way you'd say it in a meeting — point first…" : "Type your answer as you would say it…"} aria-label="Your answer" className="w-full rounded-2xl border border-line bg-surface p-3 text-[16px]" />
+                {!silent && <button onClick={submitTyped} disabled={!typed.trim()} className="w-full rounded-2xl bg-accent py-3 font-semibold text-accent-ink disabled:opacity-40">Get feedback</button>}
               </div>
             )}
           </section>
@@ -406,7 +435,7 @@ function Practice() {
             <FeedbackCards a={current.analysis} onListen={(t) => speakText(t)} />
 
             <details className="card p-4">
-              <summary className="cursor-pointer text-sm font-medium text-ink-2">Your transcript</summary>
+              <summary className="cursor-pointer text-sm font-medium text-ink-2">{current.mode === "text" ? "Your answer" : "Your transcript"}</summary>
               {editing ? (
                 <EditTranscript initial={current.transcript} onSave={reanalyze} onCancel={() => setEditing(false)} />
               ) : (
@@ -414,7 +443,7 @@ function Practice() {
                   <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{current.transcript}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <Player url={urls[k]} audioKey={current.audioKey} />
-                    <button onClick={() => setEditing(true)} className="flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-ink-2"><Icon name="edit" size={14} /> Fix transcript</button>
+                    {current.mode !== "text" && <button onClick={() => setEditing(true)} className="flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-ink-2"><Icon name="edit" size={14} /> Fix transcript</button>}
                   </div>
                   <div className="mt-3"><AttemptStats at={current} /></div>
                 </>
@@ -431,6 +460,13 @@ function Practice() {
                 <p className="text-sm text-ink-3">This session</p>
                 <p className="mt-1 text-lg font-semibold tabular">{first.analysis.overall}{attempts[1]?.analysis ? ` → ${attempts[1].analysis.overall}` : ""}</p>
                 <p className="mt-1 text-sm text-ink-2">Focus: {WEAKNESS_INFO[first.analysis.improvement.tag].label}. It will come back for review on a spaced schedule.</p>
+              </div>
+            )}
+            {silent && (attempts[1]?.analysis ?? first?.analysis) && (
+              <div className="card p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-accent">Say it later</p>
+                <p className="mt-1 text-sm text-ink-2">When you can speak, read this aloud once. Writing builds the structure; speaking makes it automatic.</p>
+                <p className="mt-2 text-[15px] leading-relaxed">{(attempts[1]?.analysis ?? first!.analysis!).improvedVersion}</p>
               </div>
             )}
             <div>
@@ -465,7 +501,18 @@ function Practice() {
             <button onClick={() => setStage("prompt")} className="w-full rounded-2xl bg-accent py-4 text-lg font-semibold text-accent-ink">I&apos;m ready — show the question</button>
           </div>
         )}
-        {(stage === "prompt" || stage === "noinput") && typed === null && (
+        {silent && stage === "prompt" && typed !== null && (
+          <div className="space-y-2 pb-2">
+            <div className="flex items-center justify-between text-sm tabular">
+              <span className={wordBudget && typedWords > wordBudget ? "font-semibold text-warn" : "text-ink-2"}>
+                {typedWords}{wordBudget ? ` / ${wordBudget}` : ""} words
+              </span>
+              <TypingTimer startMs={promptStartMs.current} limitSec={limitSec} elapsedMs={watch.current.elapsedMs()} />
+            </div>
+            <button onClick={submitTyped} disabled={!typed.trim()} className="w-full rounded-2xl bg-accent py-4 text-lg font-semibold text-accent-ink disabled:opacity-40">Get feedback</button>
+          </div>
+        )}
+        {!silent && (stage === "prompt" || stage === "noinput") && typed === null && (
           <MicButton state="idle" onClick={startRecording} label={`Tap to answer · ${limitSec}s`} />
         )}
         {stage === "noinput" && typed !== null && (
@@ -481,7 +528,7 @@ function Practice() {
         {stage === "feedback" && (
           <div className="space-y-2">
             <button onClick={nextAfterFeedback} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-accent py-4 text-lg font-semibold text-accent-ink">
-              {k === 0 ? <><Icon name="refresh" /> Speak again · {plan.retrySec}s</> : k === 1 && hasFollowUp ? <>Answer a follow-up <Icon name="arrow" /></> : <>Reflect <Icon name="arrow" /></>}
+              {k === 0 ? <><Icon name="refresh" /> {silent ? <>Write again · ≤ {current ? retryWordBudget(current.text.wordCount) : ""} words</> : <>Speak again · {plan.retrySec}s</>}</> : k === 1 && hasFollowUp ? <>Answer a follow-up <Icon name="arrow" /></> : <>Reflect <Icon name="arrow" /></>}
             </button>
             {k > 0 && <button onClick={() => { setStage("prompt"); }} className="w-full py-2 text-sm font-medium text-ink-2">Try this one again</button>}
             {k === 1 && hasFollowUp && <button onClick={goReflect} className="w-full py-1 text-sm text-ink-3">Skip to reflect</button>}
@@ -491,11 +538,21 @@ function Practice() {
         {stage === "done" && (
           <div className="grid grid-cols-2 gap-2">
             <Link href="/" className="rounded-2xl border border-line py-4 text-center font-semibold">Home</Link>
-            <button onClick={() => { window.location.href = `/practice?d=${duration}`; }} className="rounded-2xl bg-accent py-4 font-semibold text-accent-ink">One more</button>
+            <button onClick={() => { window.location.href = `/practice?d=${duration}&mode=${silent ? "text" : "voice"}`; }} className="rounded-2xl bg-accent py-4 font-semibold text-accent-ink">One more</button>
           </div>
         )}
       </footer>
     </div>
+  );
+}
+
+function TypingTimer({ startMs, limitSec, elapsedMs }: { startMs: number; limitSec: number; elapsedMs: number }) {
+  const sec = (elapsedMs - startMs) / 1000;
+  const over = sec > limitSec;
+  return (
+    <span className={over ? "font-semibold text-warn" : "text-ink-2"} aria-label="Time left">
+      {over ? `+${fmt(sec - limitSec)} over` : `${fmt(limitSec - sec)} left`}
+    </span>
   );
 }
 
@@ -516,7 +573,7 @@ function MicButton({ state, onClick, label, level = 0 }: { state: "idle" | "reco
 function AttemptMini({ at, url }: { at: Attempt; url?: string }) {
   return (
     <div className="space-y-1.5 rounded-xl bg-surface-2 p-2.5">
-      <p className="tabular text-xs text-ink-2">{Math.round(at.durationSec)}s · {at.text.wordCount} words · {at.text.fillerCount} fillers</p>
+      <p className="tabular text-xs text-ink-2">{Math.round(at.durationSec)}s · {at.text.wordCount} words{at.mode === "text" ? "" : ` · ${at.text.fillerCount} fillers`}</p>
       <p className="line-clamp-4 text-xs text-ink-3">{at.transcript}</p>
       <Player url={url} audioKey={at.audioKey} label="Play" />
     </div>

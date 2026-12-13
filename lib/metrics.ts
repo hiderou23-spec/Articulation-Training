@@ -58,7 +58,10 @@ export function transcriptMetrics(transcript: string, speakingSec: number | null
  * Delivery is estimated ONLY from measured audio timing (pace, pauses) plus disfluency markers.
  * Pronunciation quality is never inferred from text.
  */
-export function deliveryScore(audio: AudioMetrics, text: TranscriptMetrics): { score: number; note: string } {
+export const SILENT_DELIVERY_NOTE = "Silent practice: delivery isn't scored. When you can speak, say the improved version aloud once.";
+
+export function deliveryScore(audio: AudioMetrics, text: TranscriptMetrics, typed = false): { score: number; note: string } {
+  if (typed) return { score: 5, note: SILENT_DELIVERY_NOTE };
   if (!audio.available) {
     return { score: 5, note: "Delivery not assessed: audio analysis unavailable on this device." };
   }

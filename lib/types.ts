@@ -16,6 +16,9 @@ export type FocusArea =
 
 export type Duration = 5 | 10 | 15;
 
+/** "voice" = spoken answers; "text" = silent practice (typed answers, e.g. on a train). */
+export type InputMode = "voice" | "text";
+
 export type DimensionKey = "clarity" | "structure" | "conciseness" | "vocabulary" | "delivery";
 
 export type Scores = Record<DimensionKey, number>; // each 0–10
@@ -85,6 +88,8 @@ export interface Analysis {
   deliveryNote: string;
   progressNote?: string; // only on retry: what changed vs attempt 1
   followUp?: string; // stakeholder-style follow-up question
+  /** false in silent (typed) practice: delivery is excluded from the overall score. Missing = true (older data). */
+  deliveryAssessed?: boolean;
   source: "ai" | "demo";
 }
 
@@ -92,6 +97,7 @@ export interface Attempt {
   transcript: string;
   durationSec: number;
   audioKey?: string; // IndexedDB key when audio stored with consent
+  mode?: InputMode; // missing = "voice" (older data)
   audio: AudioMetrics;
   text: TranscriptMetrics;
   analysis?: Analysis;
@@ -107,6 +113,7 @@ export interface Session {
   attempts: Attempt[]; // [initial, retry, (follow-up)]
   reflection?: { feeling: 1 | 2 | 3; takeaway: string };
   demo: boolean;
+  mode?: InputMode; // missing = "voice"
 }
 
 export interface WeaknessCard {
@@ -124,6 +131,7 @@ export interface Settings {
   difficulty: 1 | 2 | 3;
   defaultDuration: Duration;
   storeAudio: boolean; // explicit consent
+  inputMode: InputMode; // default for new sessions
   speakQuestions: boolean;
   handsFree: boolean;
   notesLanguage: "en" | "ja";

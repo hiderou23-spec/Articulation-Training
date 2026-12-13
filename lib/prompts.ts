@@ -30,6 +30,12 @@ export function analysisPrompt(opts: { question: Question; attempt: Attempt; tar
       `In "progressNote", say concretely what improved and what didn't (one or two sentences).`,
     );
   }
+  if (attempt.mode === "text") {
+    lines.push(
+      `SILENT PRACTICE: this answer was TYPED on a phone (e.g. on a train), not spoken. Judge it as what they would say aloud. Ignore typos and missing capitals. Do not mention delivery, pace or fillers. The time limit is typing time.`,
+      `The retryChallenge must ask them to WRITE it again in about half the words (not seconds), using their own words.`,
+    );
+  }
   if (opts.isFollowUp) lines.push(`This answer responds to a follow-up question from a stakeholder. Judge whether it answered directly.`);
   lines.push(
     "",

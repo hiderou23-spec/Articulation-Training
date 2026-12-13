@@ -7,7 +7,8 @@ import { dueWeaknesses } from "@/lib/srs";
 import { WEAKNESS_INFO } from "@/lib/rubric";
 import { FOCUS_LABEL, MODULE_INFO } from "@/lib/questions";
 import { totalTargetSec } from "@/lib/plan";
-import type { Duration, ModuleId } from "@/lib/types";
+import type { Duration, InputMode, ModuleId } from "@/lib/types";
+import { saveSettings } from "@/lib/storage";
 import { Icon } from "@/components/Icon";
 import { DemoBanner } from "@/components/DemoBanner";
 
@@ -17,8 +18,11 @@ function greeting() {
 }
 
 export default function Home() {
-  const { ready, settings, sessions, weaknesses, status } = useAppData();
+  const { ready, settings, setSettings, sessions, weaknesses, status } = useAppData();
   const [dur, setDur] = useState<Duration>(5);
+  const mode: InputMode = settings.inputMode;
+  // Remember the last choice: on the train you'll want Silent again tomorrow.
+  const setMode = (m: InputMode) => { const next = { ...settings, inputMode: m }; setSettings(next); saveSettings(next); };
   const [module, setModule] = useState<ModuleId | "">("");
   useEffect(() => { if (ready) setDur(settings.defaultDuration); }, [ready, settings.defaultDuration]);
 
@@ -27,7 +31,7 @@ export default function Home() {
   const goal = settings.dailyGoalMin;
   const pct = Math.min(1, mins / goal);
   const st = streak(sessions);
-  const href = `/practice?d=${dur}${module ? `&m=${module}` : ""}`;
+  const href = `/practice?d=${dur}&mode=${mode}${module ? `&m=${module}` : ""}`;
 
   return (
     <div className="space-y-4 pt-4">
@@ -61,10 +65,21 @@ export default function Home() {
         </div>
       </section>
 
+      <section aria-label="Practice mode">
+        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-2 p-1">
+          {([["voice", "mic", "Speak", "Answer out loud"], ["text", "edit", "Silent", "Type — for trains"]] as const).map(([m, icon, label, sub]) => (
+            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-semibold transition ${mode === m ? "border-accent bg-surface text-ink shadow-sm" : "border-transparent text-ink-3"}`}>
+              <Icon name={icon} size={18} className={mode === m ? "text-accent" : ""} />
+              <span className="text-left leading-tight">{label}<span className="block text-[11px] font-normal text-ink-3">{sub}</span></span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <Link href={href} className="flex items-center justify-center gap-3 rounded-2xl bg-accent py-5 text-lg font-semibold text-accent-ink shadow-lg shadow-accent/20 active:scale-[0.99]">
-        <Icon name="mic" size={24} /> Start {dur}-minute session
+        <Icon name={mode === "text" ? "edit" : "mic"} size={24} /> Start {dur}-minute {mode === "text" ? "silent " : ""}session
       </Link>
-      <p className="-mt-2 text-center text-xs text-ink-3">Speak → Feedback → Speak again → Reflect · ~{Math.round(totalTargetSec(dur) / 60)} min</p>
+      <p className="-mt-2 text-center text-xs text-ink-3">{mode === "text" ? "Write → Feedback → Write it shorter → Reflect" : "Speak → Feedback → Speak again → Reflect"} · ~{Math.round(totalTargetSec(dur) / 60)} min</p>
 
       <details className="group">
         <summary className="cursor-pointer list-none text-center text-sm font-medium text-ink-2">Choose a training module <span className="text-ink-3 group-open:hidden">▾</span></summary>

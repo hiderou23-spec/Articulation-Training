@@ -105,7 +105,7 @@ function HistoryItem({ s, open, onToggle, onDelete }: { s: Session; open: boolea
     <li className="card overflow-hidden">
       <button onClick={onToggle} className="flex w-full items-center justify-between gap-3 p-4 text-left" aria-expanded={open}>
         <div className="min-w-0">
-          <p className="text-xs text-ink-3">{new Date(s.startedAt).toLocaleDateString()} · {MODULE_INFO[s.question.module].short} · {Math.round(s.activeSec / 60)} min{s.demo ? " · demo" : ""}</p>
+          <p className="text-xs text-ink-3">{new Date(s.startedAt).toLocaleDateString()} · {MODULE_INFO[s.question.module].short} · {Math.round(s.activeSec / 60)} min{s.mode === "text" ? " · silent" : ""}{s.demo ? " · demo" : ""}</p>
           <p className="truncate text-sm font-medium">{s.question.text}</p>
         </div>
         <span className="shrink-0 text-sm tabular text-ink-2">{a0?.overall ?? "–"}{a1 ? ` → ${a1.overall}` : ""}</span>
@@ -114,7 +114,7 @@ function HistoryItem({ s, open, onToggle, onDelete }: { s: Session; open: boolea
         <div className="space-y-3 border-t border-line p-4 text-sm">
           {s.attempts.map((at, i) => (
             <div key={i} className="space-y-1.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">{["First attempt", "Retry", "Follow-up"][i]} · {at.analysis?.overall ?? "–"}</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">{["First attempt", "Retry", "Follow-up"][i]}{at.mode === "text" ? " (typed)" : ""} · {at.analysis?.overall ?? "–"}</p>
               <p className="text-ink-2">{at.transcript}</p>
               {at.audioKey && <Player audioKey={at.audioKey} />}
               {i === 0 && at.analysis && <p className="text-ink-3"><span className="text-ink-2">Improved: </span>{at.analysis.improvedVersion}</p>}

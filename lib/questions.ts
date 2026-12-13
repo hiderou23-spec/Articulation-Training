@@ -89,12 +89,15 @@ export function pickQuestion(opts: {
   dueTag?: WeaknessTag;
   recentIds: string[];
   module?: ModuleId;
+  /** Modules to skip (e.g. pure delivery drills in silent mode) unless explicitly forced. */
+  exclude?: ModuleId[];
   random?: () => number;
 }): Question {
   const rand = opts.random ?? Math.random;
   const recent = new Set(opts.recentIds.slice(0, 12));
-  let pool = QUESTIONS.filter((x) => !recent.has(x.id));
-  if (pool.length === 0) pool = QUESTIONS;
+  const allowed = opts.module ? QUESTIONS : QUESTIONS.filter((x) => !opts.exclude?.includes(x.module));
+  let pool = allowed.filter((x) => !recent.has(x.id));
+  if (pool.length === 0) pool = allowed;
 
   const scored = pool.map((x) => {
     let s = rand() * 2;

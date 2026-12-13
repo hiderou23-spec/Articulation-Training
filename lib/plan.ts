@@ -50,6 +50,18 @@ export const PLANS: Record<Duration, { phases: Phase[]; speakSec: number; retryS
   },
 };
 
+/**
+ * Silent (typed) practice: phone typing is ~3x slower than speech, so answers get double
+ * the time, and the retry is judged on a word budget (half the first answer's words).
+ */
+export function typingLimitSec(speakSec: number): number {
+  return speakSec * 2;
+}
+
+export function retryWordBudget(firstWords: number): number {
+  return Math.max(10, Math.round(firstWords / 2));
+}
+
 export function totalTargetSec(d: Duration): number {
   return PLANS[d].phases.reduce((a, p) => a + p.targetSec, 0);
 }
